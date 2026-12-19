@@ -9,7 +9,7 @@
 
 ## 一、结论速览（TL;DR）
 
-- **全 NPU 流水线与 128K 冷启动探针**：6 段 `--split 5,9,14,19,24 --embd 2048 --batch 64 --slots 1 --route '.*output\.weight=htp'` 在 **`ctx=1024` 至 `ctx=32768`** 阶梯全量实测中每段均为 `splits = 1`、**未出现 `fastrpc_mmap failed`**；在此基础上将切分扩至 8 段 `--split 4,7,10,13,17,21,25`（恰好等于 `llama-split` 的 `V2_MAX_STAGE=8` 上限），**`ctx=131072` 单槽 FP16 KV（总计 `3584 MiB`）冷启动分配与短解码亦一次性通过**（8 个并发 FastRPC PD，`splits = 1`，`fastrpc_mmap failed = 0`，峰值 `HTP0` `1883.81 MiB`，`14.06 t/s`）。
+- **全 NPU 流水线、真实 `32K` 满批填充与 `128K` 边界**：6 段 `--split 5,9,14,19,24 --embd 2048 --batch 64 --slots 1 --route '.*output\.weight=htp'` 不仅通过 **`ctx=1024` 至 `ctx=32768`** 阶梯测试（`splits = 1`、`fastrpc_mmap failed = 0`），而且经 `--serve` 协议实测**真实填满 `31,982` tokens（500 chunk）并准确命中 50% 深度单针 `CODE=7646`**（耗时 `424.16~424.54 s`，端到端 prefill **`76.02 t/s`**，满载 decode **`8.07~8.16 t/s`**，电池 `31.1 → 37.1°C`）。扩至 8 段 `--split 4,7,10,13,17,21,25`（`V2_MAX_STAGE=8` 上限）后，**`ctx=131072` 单槽 FP16 KV（`3584 MiB`）冷启动分配与 6-tok 短解码通过**（常驻后 `MemAvailable = 4.37 GiB`，峰值 `HTP0 = 1883.81 MiB`，`14.06 t/s`），但**真实满批填充在 `--batch 64` 与 `--batch 16` 下均于 Stage H 触发 `dspqueue_read failed: 0x0000002e`（`AEE_EINTERRUPTED`）中止**。
 - **吞吐表现**：短文场景 decode 中位数达 **`14.68 ~ 15.95 t/s`**（相对同机 9B Dense 基线 `Qwen3.5-9B Q6_K` 约 `5.5 t/s` 提升约 **`2.8×`**，相对同模型 CPU 单进程 `10.97 t/s` 提升约 **`1.4×`**）；`2387` tokens 长文本场景下，端到端 prefill 估算约 **`90.6 t/s`**（对比 CPU 单进程 `22.80 t/s` 约 **`4.0×`**），decode **`14.41 t/s`**（对比 CPU 单进程 `6.36 t/s` 约 **`2.27×`**）。
 - **两项关键工程发现**：
   1. **`lm_head` 必须显式卸载到 HTP**：不加 `--route '.*output\.weight=htp'` 时，末段因 `output.weight`（`209.18 MiB`）落 CPU 触发 **`splits = 11`** 图往返切分，decode 降至 **`8.88 t/s`**（低于 CPU 单进程 `10.97 t/s`）；卸载到 HTP 后回升至 **`15.49 ~ 15.95 t/s`**（约 **`+79%`**）。
@@ -114,9 +114,38 @@
 
 连续运行 36 轮（约 13.5 分钟），电池温度由 `29.4°C` 升至 `40.5°C`，decode 维持在 `14.4 ~ 16.0 t/s` 区间，未观察到明显热降频。
 
-#### 补测：8 段 `ctx=131072` 单槽冷启动分配探针（`--split 4,7,10,13,17,21,25`）
+#### 补测 A：6 段 `ctx=32768` 真实满批填充与单针召回（`--serve`，`--batch 64`）
 
-由于 6 段在 `ctx=64K/128K` 下 5 层段的 KV 会使单进程 `HTP0` 突破 ~`2048 MiB` FastRPC VA 窗口，在相同 `RMX3823` 设备上以 `--split 4,7,10,13,17,21,25 --ctx 131072 --batch 64 --slots 1 --route '.*output\.weight=htp'` 跑了一次冷启动分配与 6-token 短解码探针（`n_pred=8`）：
+由于 `llama-split` 当前 CLI 仅支持 `-p`（受 `MAX_ARG_STRLEN = 128 KiB` 限制且无 `-f` 参数），改用内置 `--serve` 文本 TCP 协议（`TOKN` / `GEN` / `P` / `E`）经本地端口转发直连 6 段 `ctx=32768 --batch 64 --slots 1` 服务（常驻监听后 `MemAvailable = 7.23 GiB`），连续实测两轮真实 **`31,982` tokens**（500 chunk，重复日志 50% 深度嵌入唯一校验码）+ 32 out：
+
+| 用例 | `n_prompt` | `TTFT` / `Wall` | 端到端 `PP` | 端到端 `TG` | 召回结果 | `MemAvailable` | 电池温度 |
+|---|---|---|---|---|---|---|---|
+| `1K` 对照 | `974` | `9.98 s` / `12.18 s` | `97.55 t/s` | `14.15 t/s` | **`CODE=7473`（命中）** | `7.05 → 7.06 GiB` | `31.1 → 31.1°C` |
+| `32K` 首轮压测 | `31,982` | — / `424.16 s` | —（Stage A 见下表） | **`8.16 t/s`** | *(首轮未抓 `P` 行)* | `7.08 → 7.07 GiB` | `26.7 → 33.8°C` |
+| `32K` 次轮召回 | `31,982` | `420.70 s` / `424.54 s` | **`76.02 t/s`** | **`8.07 t/s`** | **`CODE=7646`（命中）** | `7.06 → 7.09 GiB` | `31.1 → 37.1°C` |
+
+`32K` 首轮 Stage A 真实 prefill 速率衰减曲线（每 chunk 64 tok；A–F 全程 `splits = 1`、`fastrpc_mmap failed = 0`、`ggml_abort = 0`）：
+
+| 累计进度 | 单 chunk 耗时 | 瞬时速率 |
+|---|---|---|
+| `512 / 31982`（流水线满载） | `614.3 ms` | `104.2 t/s` |
+| `1024 / 31982` | `639.1 ms` | `100.1 t/s` |
+| `4096 / 31982` | `679.1 ms` | `94.2 t/s` |
+| `8192 / 31982` | `742.5 ms` | `86.2 t/s` |
+| `12288 / 31982` | `792.7 ms` | `80.7 t/s` |
+| `16384 / 31982` | `825.7 ms` | `77.5 t/s` |
+| `20480 / 31982` | `902.0 ms` | `71.0 t/s` |
+| `24576 / 31982` | `947.0 ms` | `67.6 t/s` |
+| `28672 / 31982` | `1000.1 ms` | `64.0 t/s` |
+| `31936 / 31982`（~32K） | `1037.3 ms` | **`61.7 t/s`** |
+
+整体呈平缓线性增长（每增加 `1K` KV 约增 `~13.7 ms/chunk`），500 个 chunk 后内存无明显增长。
+
+> **口径说明**：本轮 `32K` 为重复日志中嵌入**单一唯一校验码**，验证了 6 段 `HTP0` 在 `32K` 真实满填下的 KV 写入、注意力检索、内存与温控稳定性；它**不推翻**下文 `ggml-org/llama.cpp#35209` 在 26 段高干扰多条目（`K01..K26`）场景下观察到的 `K26=898 → 971` 数值漂移。
+
+#### 补测 B：8 段 `ctx=131072` 单槽冷启动分配与满批填充崩溃边界（`--split 4,7,10,13,17,21,25`）
+
+由于 6 段在 `ctx=64K/128K` 下 5 层段的 KV 会使单进程 `HTP0` 突破 ~`2048 MiB` FastRPC VA 窗口，在相同 `RMX3823` 设备上以 `--split 4,7,10,13,17,21,25 --ctx 131072 --batch 64 --slots 1 --route '.*output\.weight=htp'` 先跑了冷启动分配与 6-token 短解码探针（`n_pred=8`）：
 
 | 段 | 层范围 | 模型缓冲 | KV 缓冲 (FP16) | 计算缓冲 | 总计 | `splits` | `fastrpc_err` |
 |---|---|---|---|---|---|---|---|
@@ -129,9 +158,16 @@
 | G | `[21,25)` (4L) | `1355.81 MiB` | `512.00 MiB` | `16.00 MiB` | **`1883.81 MiB`** | `1` | `0` |
 | H | `[25,28)` + `lm_head` (3L) | `1300.56 MiB` | `384.00 MiB` | `32.88 MiB` | **`1717.44 MiB`** | `1` | `0` |
 
-- **并发 PD 与内存**：8 个 Hexagon `v73` FastRPC PD 进程全部拉起成功，总耗时 **`11.05 s`**（`model load 4913 ms`、`ctx init 3759 ms`）；峰值 F/G **`1883.81 MiB`**（距 ~`2048 MiB` 窗口余约 `164 MiB`）；`MemAvailable` 运行前 `17.46 GiB`，退出后 `10.34 GiB`。
-- **短解码速度**：`prefill 6/6 tok in 79.0 ms (75.9 t/s)`，`decode 7 tok in 498.0 ms (14.06 t/s)`，输出 token IDs `8181 35 8181 357 285 8757 4321 310`（与短冒烟 `" Paris. Paris is..."` 一致）。
-- **边界说明**：本次仅验证冷启动 128K FP16 KV 分配与 6-token 短解码；**尚未验证真实 128K 长提示词填充**下的耗时、热降频、计算缓冲与召回精度。
+- **并发 PD 与短解码**：8 个 Hexagon `v73` FastRPC PD 进程全部拉起成功，总耗时 **`11.05 s`**（`model load 4913 ms`、`ctx init 3759 ms`）；峰值 F/G **`1883.81 MiB`**（距 ~`2048 MiB` 窗口余约 `164 MiB`）；短解码 `prefill 6/6 tok in 79.0 ms (75.9 t/s)`，`decode 7 tok in 498.0 ms (14.06 t/s)`；退出后 `MemAvailable = 10.34 GiB`，随后在 `--serve` 常驻监听实测 `MemAvailable` 为 **`4.37 GiB`**（`--batch 64`，相对启动前 `17.50 GiB` 实占约 **`13.1 GiB`**）/ **`4.57 GiB`**（`--batch 16`）。
+- **真实满批填充崩溃边界（二分复现）**：改为 `--serve` 喂入多 chunk 长文本时，两组实验均精准崩溃在末段 Stage H：
+
+  | `--batch` | 目标 prompt | Stage H `compute buffer` | Stage A 崩溃前推进 | 第 8 chunk 速率 | Stage H 崩溃位置 |
+  |---|---|---|---|---|---|
+  | `64` | `31,982` tok | `32.88 MiB` | `8` chunks（`512/31982` tok） | `542.5 ms`（`118.0 t/s`） | `ggml-hexagon.cpp:1945: dspqueue_read failed: 0x0000002e` |
+  | `16` | `974` tok | `8.22 MiB` | `8` chunks（`128/974` tok） | `338.2 ms`（`47.3 t/s`） | 同一行、同一错误码、同一调用栈 |
+
+  - 经 Hexagon SDK `6.7.0.0` 头文件（`/opt/hexagon/6.7.0.0/incs/stddef/AEEStdErr.idl:108`）确认：`0x0000002e`（`46`）为 **`AEE_EINTERRUPTED`**（`Waitable call is interrupted`）。`ggml-hexagon.cpp:1938-1946` 仅对 `AEE_EEXPIRED` / `AEE_EWOULDBLOCK` 重试，收到 `AEE_EINTERRUPTED` 即触发 `GGML_ABORT`。
+  - **机制判断**：将 `batch` 降至 `16`（计算缓冲缩为 1/4）仍精准崩溃，且两次均在 Stage A 刚发满 **8 个 chunk**（即第 1 个满批 chunk 抵达 Stage H）时退出，已排除 `compute buffer` 溢出。在 8 段 `ctx=131072` 配置下，当前仅能表述为**冷启动分配与 6-tok 短解码通过，真实满批长文本填充不可用**；且按 6 段 `32K` 实测速率粗推，即使修好崩溃，真填满 `128K` 仍属数十分钟量级。
 
 ### 3. 长 Prompt Prefill 吞吐与三方终局对照（`ctx=8192`，`n_pred=31~32`）
 
@@ -157,7 +193,8 @@
 1. **Hexagon `v73` 长文本精度漂移（`K26=898 → 971`）**：`CPU_SINGLE` 与 `CPU_6STAGE` 在 `2387` tokens（38 个 chunk）上均准确输出 `K26=898`，排除了层切分补丁与跨段传输问题；`HTP_6STAGE` 输出 `K26=971`（`= 27 × 73 % 1000`），说明偏差严格源自 Hexagon `v73` 推理路径（`libggml-hexagon.so` + `libggml-htp-v73.so`）。**尚未进一步二分到单个算子或具体层**，疑似与 FP16/HMX 累加精度或 `Q4_K_M` kernel 舍入有关。
 2. **`code` 题（`n_pred=256`）截断与角色错位**：两路模型因输出较长的中文注释均在写出 `__atomic_store_n` 前截断；其中 `CPU_SINGLE` 结构体与 `head`/`tail` 加载语义一致（仅注释误写 `release`），而 `HTP_6STAGE` 出现结构体注释（`head`=生产者）与函数体实现（把 `tail` 当生产者、`head` 当消费者）自相矛盾。
 3. **CLI 停机 token 与退出码**：`llama-split` CLI 路径目前仅按 `eos_token_id`（`</s>`）停止，未识别 `<|im_end|>`，因此在 `<|im_end|>` 后仍继续吐出 `<think>` 片段；此外表格中部分多段运行返回 `rc=2` 系父进程 `waitpid(-1)` 先收到非 0 号子进程退出的已知逻辑（见 `llama-split.cpp:2524-2544`），相关运行均完整生成 127/255/31 tokens 且无 `fastrpc_mmap` 错误。
-4. **未覆盖项**：`Q4_0` 量化对照（更契合 HTP 原生计算）、`prefill_2048` 算子级精度定位（已提 [`ggml-org/llama.cpp#35209`](https://github.com/ggml-org/llama.cpp/issues/35209)），以及 `ctx=32768` / `ctx=131072` 下真实长文本填充（当前 `32K` 与 8 段 `128K` 仅验证了对应 KV 分配与短 prompt 解码）均待后续补充。
+4. **8 段 `ctx=131072` 满批填充触发 `AEE_EINTERRUPTED`**：如第四节补测 B 所示，`--batch 64` 与 `--batch 16` 均在 Stage H 处理首个满批 chunk 时触发 `dspqueue_read failed: 0x0000002e` 并 `ggml_abort`；尚待用 8 段 `ctx=65536` 或 KV 量化进一步夹逼 DSP 侧触发条件。
+5. **未覆盖项**：`Q4_0` 量化对照（更契合 HTP 原生计算）、`prefill_2048` 算子级精度定位（已提 [`ggml-org/llama.cpp#35209`](https://github.com/ggml-org/llama.cpp/issues/35209)）、`32K` 高干扰多针召回、8 段 `ctx=65536` 夹逼以及 `128K` 下 `q8_0`/`q4_0` KV 量化验证均待后续补充。
 
 ---
 

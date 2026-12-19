@@ -8,11 +8,11 @@ Reproducible patch, scripts, and benchmark results for running OpenBMB's **`Mini
 |---|---|---|
 | Short-prompt Decode (`ctx=1024`) | **`14.68 ~ 15.95 t/s`** | All 6 stages `splits = 1`, `fastrpc_mmap failed = 0` |
 | `lm_head` HTP vs CPU (`--route '.*output\.weight=htp'`) | **`+79%`** (`8.88 → 15.95 t/s`) | Avoids `splits = 11` host/DSP ping-pong in Stage F |
-| Max Verified Context | **`32768`** (6-stage) / **`131072`** (8-stage cold-start probe) | 6-stage `32K`: `1850.58 MiB`, `14.74 t/s`; 8-stage `128K` (`--split 4,7,10,13,17,21,25`): peak **`1883.81 MiB`** (F/G), `14.06 t/s`, `0` errors |
+| Max Verified Context | **`32768`** (6-stage real fill) / **`131072`** (8-stage cold-start only) | 6-stage `32K` (`31,982` tok filled): **`424.16~424.54 s`**, **`76.02 t/s`** PP, **`8.07~8.16 t/s`** TG, single needle `CODE=7646` matched, `0` errors; 8-stage `128K` (`--split 4,7,10,13,17,21,25`): cold-start & 6-tok decode OK (`1883.81 MiB`, `4.37 GiB` `MemAvailable`), **full-batch fill aborts at Stage H (`AEE_EINTERRUPTED` / `0x0000002e`)** |
 | Long Prefill (`2387` tok, `ctx=8192`) | **`~4.0×`** PP / **`2.27×`** TG vs `CPU_SINGLE` | `wall 35.90 s` vs `126.37 s` (`CPU_SINGLE`) / `221.20 s` (`CPU_6STAGE`) |
 | Accuracy Check (`2387` tok recall) | `CPU_SINGLE`/`CPU_6STAGE`: **`K26=898`** / `HTP_6STAGE`: **`K26=971`** | Drift isolated to Hexagon `v73` path ([`ggml-org/llama.cpp#35209`](https://github.com/ggml-org/llama.cpp/issues/35209)) |
 
-> **Scope note**: The `ctx=131072` 8-stage run verified cold-start FP16 KV allocation (`3584 MiB`), 8 concurrent FastRPC PDs, and a 6-token short decode; full `32K`/`128K` prompt fill, `Q4_0` comparison, and operator-level bisection of the `v73` `K26=898 → 971` drift are not yet completed. Upstream PR: [`billtarr/llama-split#2`](https://github.com/billtarr/llama-split/pull/2).
+> **Scope note**: Real **6-stage `32K` full-batch fill** (`31,982` tokens, 50% depth single needle) is now verified end-to-end; it does **not** contradict [`ggml-org/llama.cpp#35209`](https://github.com/ggml-org/llama.cpp/issues/35209) (multi-distractor `K26=898 → 971` drift). On **8-stage `128K`**, both `--batch 64` (`512/31982` tok) and `--batch 16` (`128/974` tok) abort on Stage H with `dspqueue_read failed: 0x0000002e` (`AEE_EINTERRUPTED`). `Q4_0` comparison, 8-stage `64K` bisection, and operator-level bisection of `#35209` are not yet completed. Upstream PR: [`billtarr/llama-split#2`](https://github.com/billtarr/llama-split/pull/2).
 
 ## Repository Layout
 

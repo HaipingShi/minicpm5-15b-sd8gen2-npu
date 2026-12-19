@@ -8,11 +8,11 @@ Reproducible patch, scripts, and benchmark results for running OpenBMB's **`Mini
 |---|---|---|
 | Short-prompt Decode (`ctx=1024`) | **`14.68 ~ 15.95 t/s`** | All 6 stages `splits = 1`, `fastrpc_mmap failed = 0` |
 | `lm_head` HTP vs CPU (`--route '.*output\.weight=htp'`) | **`+79%`** (`8.88 → 15.95 t/s`) | Avoids `splits = 11` host/DSP ping-pong in Stage F |
-| Max Verified Context | **`32768`** (`ctx=32K`) | Peak `HTP0`: `1850.58 MiB` (Stages D & E), `14.74 t/s`, `0` errors |
+| Max Verified Context | **`32768`** (6-stage) / **`131072`** (8-stage cold-start probe) | 6-stage `32K`: `1850.58 MiB`, `14.74 t/s`; 8-stage `128K` (`--split 4,7,10,13,17,21,25`): peak **`1883.81 MiB`** (F/G), `14.06 t/s`, `0` errors |
 | Long Prefill (`2387` tok, `ctx=8192`) | **`~4.0×`** PP / **`2.27×`** TG vs `CPU_SINGLE` | `wall 35.90 s` vs `126.37 s` (`CPU_SINGLE`) / `221.20 s` (`CPU_6STAGE`) |
-| Accuracy Check (`2387` tok recall) | `CPU_SINGLE`/`CPU_6STAGE`: **`K26=898`** / `HTP_6STAGE`: **`K26=971`** | Drift isolated to Hexagon `v73` path (see Issue template) |
+| Accuracy Check (`2387` tok recall) | `CPU_SINGLE`/`CPU_6STAGE`: **`K26=898`** / `HTP_6STAGE`: **`K26=971`** | Drift isolated to Hexagon `v73` path ([`ggml-org/llama.cpp#35209`](https://github.com/ggml-org/llama.cpp/issues/35209)) |
 
-> **Scope note**: `Q4_0` comparison and operator-level bisection of the `v73` `K26=898 → 971` drift are not yet completed.
+> **Scope note**: The `ctx=131072` 8-stage run verified cold-start FP16 KV allocation (`3584 MiB`), 8 concurrent FastRPC PDs, and a 6-token short decode; full `32K`/`128K` prompt fill, `Q4_0` comparison, and operator-level bisection of the `v73` `K26=898 → 971` drift are not yet completed. Upstream PR: [`billtarr/llama-split#2`](https://github.com/billtarr/llama-split/pull/2).
 
 ## Repository Layout
 

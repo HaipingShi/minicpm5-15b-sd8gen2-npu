@@ -1,0 +1,95 @@
+{
+  "cases": [
+    {
+      "name": "cpu_single_1k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "",
+      "cpu": true,
+      "route": "",
+      "ctx": 1024,
+      "n_pred": 128,
+      "prompts": ["logic", "code", "tool_json"],
+      "runs": 2
+    },
+    {
+      "name": "htp_lmhead_1k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 1024,
+      "n_pred": 128,
+      "prompts": ["logic", "code", "tool_json"],
+      "runs": 3
+    },
+    {
+      "name": "cpu_lmhead_1k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": "",
+      "ctx": 1024,
+      "n_pred": 128,
+      "prompts": ["logic", "code", "tool_json"],
+      "runs": 3
+    },
+    {
+      "name": "htp_lmhead_4k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 4096,
+      "n_pred": 128,
+      "prompts": ["logic"],
+      "runs": 2
+    },
+    {
+      "name": "htp_lmhead_8k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 8192,
+      "n_pred": 128,
+      "prompts": ["logic"],
+      "runs": 2
+    },
+    {
+      "name": "htp_lmhead_16k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 16384,
+      "n_pred": 128,
+      "prompts": ["logic"],
+      "runs": 2
+    },
+    {
+      "name": "htp_lmhead_32k",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 32768,
+      "n_pred": 128,
+      "prompts": ["logic"],
+      "runs": 2
+    },
+    {
+      "name": "htp_prefill_512",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 8192,
+      "n_pred": 32,
+      "prompts": ["prefill_512"],
+      "runs": 2
+    },
+    {
+      "name": "htp_prefill_2048",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "route": ".*output\\.weight=htp",
+      "ctx": 8192,
+      "n_pred": 32,
+      "prompts": ["prefill_2048"],
+      "runs": 2
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "inspect": {
+    "gguf": "./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+    "file_size_gib": 8.49,
+    "architecture": "minicpm5_moe",
+    "block_count": 28,
+    "embedding_length": 2048,
+    "head_count": 32,
+    "head_count_kv": 2,
+    "head_dim_k": 128,
+    "head_dim_v": 128,
+    "context_length_train": 524288,
+    "expert_count": 160,
+    "expert_used_count": 16,
+    "fp16_kv_mib_per_1k_est": 28.0,
+    "token_embd_mib": 143.44,
+    "output_weight_mib": 209.18,
+    "dense_layer_indices": [
+      0
+    ],
+    "moe_layer_count": 27,
+    "layer_mib_min": 45.33,
+    "layer_mib_max": 328.65,
+    "layers_mib": [
+      45.33,
+      328.65,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      287.02,
+      287.02,
+      328.65,
+      328.65,
+      328.65,
+      328.65,
+      328.65
+    ]
+  },
+  "plans": {
+    "1024": "$ python3 ../llama-split/plan_split.py ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf --ctx 1024 --batch 64 --slots 1 --va-first 1500 --va 1800 --va-last 1950 --kv-mib-per-1k 28.00 --lmhead auto\nmodel   : ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf\nlayers  : 28, weights 8336.0 MiB (297.72 avg, 45.3 ~ 328.7 min/max)\npinned  : token_embd.weight 143.4 MiB (not counted against VA)\nlm_head : output.weight 209.2 MiB, auto\nbudget  : VA 1500/1800/1950 MiB (first/middle/last), ctx 1024 x1 slots (KV 29 MiB total), batch 64 (CB 13.0 MiB)\n\nseg  layers     weights    +KV    +CB    total    VA%       ms\n  A    0-4          1277M     5M    13M    1295M    86%     62.2\n  B    5-8          1231M     4M    13M    1248M    69%     60.5\n  C    9-13         1477M     5M    13M    1495M    83%     69.6\n  D    14-17        1231M     4M    13M    1248M    69%     60.5\n  E    18-22        1477M     5M    13M    1495M    83%     69.6\n  F    23-27        1643M     5M    13M    1871M    96%     60.7  (含 lm_head 209 MiB)\n  K = 6, 单请求 404 ms/token -> 2.47 t/s  (各段串行 + lm_head 21 ms on DSP)\n  双请求: 约 2.85 t/s (实测 1.1~1.4x；单 DSP 满负荷，加请求主要提吞吐)\n  --split 5,9,14,18,23\n  --route '.*output\\.weight=htp'        # 末段要留出 209 MiB\n  建议: --batch 64 --slots 1\n  另一种放法 (cpu): K=6, 550 ms/token -> 1.82 t/s\n\n",
+    "4096": "$ python3 ../llama-split/plan_split.py ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf --ctx 4096 --batch 64 --slots 1 --va-first 1500 --va 1800 --va-last 1950 --kv-mib-per-1k 28.00 --lmhead auto\nmodel   : ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf\nlayers  : 28, weights 8336.0 MiB (297.72 avg, 45.3 ~ 328.7 min/max)\npinned  : token_embd.weight 143.4 MiB (not counted against VA)\nlm_head : output.weight 209.2 MiB, auto\nbudget  : VA 1500/1800/1950 MiB (first/middle/last), ctx 4096 x1 slots (KV 115 MiB total), batch 64 (CB 13.0 MiB)\n\nseg  layers     weights    +KV    +CB    total    VA%       ms\n  A    0-4          1277M    20M    13M    1310M    87%     62.2\n  B    5-8          1231M    16M    13M    1261M    70%     60.5\n  C    9-13         1477M    20M    13M    1510M    84%     69.6\n  D    14-17        1231M    16M    13M    1261M    70%     60.5\n  E    18-22        1477M    20M    13M    1510M    84%     69.6\n  F    23-27        1643M    20M    13M    1886M    97%     60.7  (含 lm_head 209 MiB)\n  K = 6, 单请求 404 ms/token -> 2.47 t/s  (各段串行 + lm_head 21 ms on DSP)\n  双请求: 约 2.85 t/s (实测 1.1~1.4x；单 DSP 满负荷，加请求主要提吞吐)\n  --split 5,9,14,18,23\n  --route '.*output\\.weight=htp'        # 末段要留出 209 MiB\n  建议: --batch 64 --slots 1\n  另一种放法 (cpu): K=6, 550 ms/token -> 1.82 t/s\n\n",
+    "8192": "$ python3 ../llama-split/plan_split.py ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf --ctx 8192 --batch 64 --slots 1 --va-first 1500 --va 1800 --va-last 1950 --kv-mib-per-1k 28.00 --lmhead auto\nmodel   : ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf\nlayers  : 28, weights 8336.0 MiB (297.72 avg, 45.3 ~ 328.7 min/max)\npinned  : token_embd.weight 143.4 MiB (not counted against VA)\nlm_head : output.weight 209.2 MiB, auto\nbudget  : VA 1500/1800/1950 MiB (first/middle/last), ctx 8192 x1 slots (KV 229 MiB total), batch 64 (CB 13.0 MiB)\n\nseg  layers     weights    +KV    +CB    total    VA%       ms\n  A    0-4          1277M    41M    13M    1331M    89%     62.2\n  B    5-8          1231M    33M    13M    1277M    71%     60.5\n  C    9-13         1477M    41M    13M    1531M    85%     69.6\n  D    14-17        1231M    33M    13M    1277M    71%     60.5\n  E    18-22        1477M    41M    13M    1531M    85%     69.6\n  F    23-27        1643M    41M    13M    1906M    98%     60.7  (含 lm_head 209 MiB)\n  K = 6, 单请求 404 ms/token -> 2.47 t/s  (各段串行 + lm_head 21 ms on DSP)\n  双请求: 约 2.85 t/s (实测 1.1~1.4x；单 DSP 满负荷，加请求主要提吞吐)\n  --split 5,9,14,18,23\n  --route '.*output\\.weight=htp'        # 末段要留出 209 MiB\n  建议: --batch 64 --slots 1\n  另一种放法 (cpu): K=6, 550 ms/token -> 1.82 t/s\n\n",
+    "16384": "$ python3 ../llama-split/plan_split.py ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf --ctx 16384 --batch 64 --slots 1 --va-first 1500 --va 1800 --va-last 1950 --kv-mib-per-1k 28.00 --lmhead auto\nmodel   : ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf\nlayers  : 28, weights 8336.0 MiB (297.72 avg, 45.3 ~ 328.7 min/max)\npinned  : token_embd.weight 143.4 MiB (not counted against VA)\nlm_head : output.weight 209.2 MiB, auto\nbudget  : VA 1500/1800/1950 MiB (first/middle/last), ctx 16384 x1 slots (KV 459 MiB total), batch 64 (CB 13.0 MiB)\n\nseg  layers     weights    +KV    +CB    total    VA%       ms\n  A    0-4          1277M    82M    13M    1372M    91%     62.2\n  B    5-8          1231M    66M    13M    1310M    73%     60.5\n  C    9-13         1477M    82M    13M    1572M    87%     69.6\n  D    14-17        1231M    66M    13M    1310M    73%     60.5\n  E    18-22        1477M    82M    13M    1572M    87%     69.6\n  F    23-27        1643M    82M    13M    1947M   100%     60.7  (含 lm_head 209 MiB)\n  K = 6, 单请求 404 ms/token -> 2.47 t/s  (各段串行 + lm_head 21 ms on DSP)\n  双请求: 约 2.85 t/s (实测 1.1~1.4x；单 DSP 满负荷，加请求主要提吞吐)\n  --split 5,9,14,18,23\n  --route '.*output\\.weight=htp'        # 末段要留出 209 MiB\n  建议: --batch 64 --slots 1\n  另一种放法 (cpu): K=6, 550 ms/token -> 1.82 t/s\n\n",
+    "32768": "$ python3 ../llama-split/plan_split.py ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf --ctx 32768 --batch 64 --slots 1 --va-first 1500 --va 1800 --va-last 1950 --kv-mib-per-1k 28.00 --lmhead auto\nmodel   : ./models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf\nlayers  : 28, weights 8336.0 MiB (297.72 avg, 45.3 ~ 328.7 min/max)\npinned  : token_embd.weight 143.4 MiB (not counted against VA)\nlm_head : output.weight 209.2 MiB, auto\nbudget  : VA 1500/1800/1950 MiB (first/middle/last), ctx 32768 x1 slots (KV 918 MiB total), batch 64 (CB 13.0 MiB)\n\nseg  layers     weights    +KV    +CB    total    VA%       ms\n  A    0-4          1277M   164M    13M    1454M    97%     62.2\n  B    5-8          1231M   131M    13M    1375M    76%     60.5\n  C    9-13         1477M   164M    13M    1654M    92%     69.6\n  D    14-18        1518M   164M    13M    1695M    94%     71.1\n  E    19-23        1518M   164M    13M    1695M    94%     71.1\n  F    24-27        1315M   131M    13M    1668M    86%     48.6  (含 lm_head 209 MiB)\n  K = 6, 单请求 404 ms/token -> 2.47 t/s  (各段串行 + lm_head 21 ms on DSP)\n  双请求: 约 2.85 t/s (实测 1.1~1.4x；单 DSP 满负荷，加请求主要提吞吐)\n  --split 5,9,14,19,24\n  --route '.*output\\.weight=htp'        # 末段要留出 209 MiB\n  建议: --batch 64 --slots 1\n  另一种放法 (cpu): K=6, 550 ms/token -> 1.82 t/s\n\n"
+  }
+}

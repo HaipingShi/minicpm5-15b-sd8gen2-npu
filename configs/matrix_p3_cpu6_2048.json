@@ -1,0 +1,15 @@
+{
+  "cases": [
+    {
+      "name": "cpu_split_prefill_2048",
+      "model_path": "/data/local/tmp/models/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "split": "5,9,14,19,24",
+      "cpu": true,
+      "route": "",
+      "ctx": 8192,
+      "n_pred": 32,
+      "prompts": ["prefill_2048"],
+      "runs": 1
+    }
+  ]
+}
